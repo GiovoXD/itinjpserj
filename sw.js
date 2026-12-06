@@ -1,7 +1,7 @@
 // Service worker della guida: tiene l'app disponibile offline una volta caricata.
 // Attivo solo quando il sito è servito via http(s), non da file://.
 // Quando modifichi i file dell'app, cambia CACHE_VERSION per invalidare la cache.
-const CACHE_VERSION = 'jp-trip-v6';
+const CACHE_VERSION = 'jp-trip-v7';
 const ASSETS = [
   './',
   './index.html',
