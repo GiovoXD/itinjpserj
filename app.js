@@ -395,7 +395,24 @@
               const go = document.createElement('button');
               go.type = 'button';
               go.className = 'linklike';
-              go.textContent = typeLabel(p.type) + ': ' + p.name + (p.area ? ' · ' + p.area : '');
+              go.setAttribute('aria-label', 'Apri la scheda di ' + p.name + ' (' + typeLabel(p.type) + ')');
+
+              const text = document.createElement('span'); text.className = 'll-text';
+              const type = document.createElement('span'); type.className = 'll-type'; type.textContent = typeLabel(p.type);
+              const name = document.createElement('span'); name.className = 'll-name'; name.textContent = p.name;
+              text.appendChild(type); text.appendChild(name);
+              if (p.area) {
+                const area = document.createElement('span'); area.className = 'll-area'; area.textContent = ' · ' + p.area;
+                text.appendChild(area);
+              }
+
+              const chev = document.createElement('span');
+              chev.className = 'll-chev';
+              chev.setAttribute('aria-hidden', 'true');
+              chev.textContent = '›';
+
+              go.appendChild(text);
+              go.appendChild(chev);
               go.onclick = () => gotoPoi(p.id);
               li.appendChild(go);
               ul.appendChild(li);
