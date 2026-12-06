@@ -264,6 +264,8 @@ small { color: var(--muted); }
 .detail { padding: 10px 14px; font-size: .9rem; border-top: 1px solid var(--border); }
 .detail .k { font-weight: 700; }
 .poi .approx-note { padding: 6px 14px 0; color: var(--accent); font-size: .78rem; }
+.dist { padding: 6px 14px 0; font-size: .8rem; font-weight: 600; color: var(--accent-2); }
+.dist:empty, .dist-line:empty { display: none; }
 .poi-actions { padding: 10px 14px 12px; border-top: 1px solid var(--border); }
 .map-link {
   display: inline-flex; align-items: center; justify-content: center;
@@ -395,6 +397,7 @@ small { color: var(--muted); }
 .popup-card .t { font-weight: 700; margin-bottom: 2px; }
 .popup-card .s { font-size: .8rem; color: var(--muted); margin-top: 2px; }
 .popup-card .price-line { font-weight: 600; color: var(--ink); }
+.popup-card .dist-line { font-weight: 600; color: var(--accent-2); }
 .popup-actions { display: flex; gap: 8px; margin-top: 10px; }
 .popup-actions button {
   border: 1px solid var(--accent); background: var(--accent); color: var(--on-accent);
@@ -445,16 +448,22 @@ small { color: var(--muted); }
   padding: 6px 10px; font-size: .78rem; box-shadow: var(--shadow);
   display: inline-flex; align-items: center; gap: 8px;
 }
-.map-pill button {
-  border: none; background: transparent; color: var(--accent);
-  font-weight: 700; font-size: .78rem; cursor: pointer; padding: 0;
+.map-toprow {
+  display: flex; align-items: center; justify-content: flex-end;
+  flex-wrap: wrap; gap: 6px; max-width: calc(100vw - 40px);
 }
 .map-pill.legend { gap: 10px; }
-.map-pill .map-note { color: var(--muted); font-size: .72rem; }
+.map-pill.map-fit {
+  cursor: pointer; font: inherit; font-weight: 700; font-size: .78rem;
+  color: var(--accent); min-height: 34px; white-space: nowrap;
+}
 .legend-item { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
 .legend-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--pin-color, #666); }
 .map-pill.map-empty { color: var(--accent); border-color: var(--accent); }
 .map-pill.map-reset { cursor: pointer; color: var(--accent); font-weight: 700; }
+.map-pill.map-locate { cursor: pointer; font: inherit; font-weight: 700; font-size: .78rem; color: var(--accent); }
+.map-pill.map-locate.on { color: var(--accent-2); border-color: var(--accent-2); }
+.map-pill.map-status { color: var(--muted); font-size: .72rem; max-width: 210px; }
 
 /* Bottom nav */
 .bottomnav {
