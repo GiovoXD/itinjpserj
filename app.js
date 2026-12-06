@@ -11,7 +11,9 @@
     search: '',
     theme: 'dark',
     expanded: {}, // day -> bool
-    budget: {} // poiId -> bool
+    budget: {}, // poiId -> bool
+    pos: null, // [lat, lng] dell'utente, solo in memoria
+    posAcc: 0 // precisione stimata in metri
   };
 
   // file://: lo stato vive in memoria per la sessione.
@@ -452,6 +454,7 @@
     const list = POIS.filter(poiMatches);
     if (!list.length) { v.innerHTML = '<div class="empty">Nessun risultato. Prova a cambiare filtri o cerca.</div>'; return; }
     list.forEach(p => v.appendChild(poiCard(p)));
+    refreshDistances();
   }
   function poiCard(p) {
     const el = document.createElement('div'); el.className = 'poi'; el.id = 'poi-' + p.id;
@@ -477,6 +480,12 @@
     badges.appendChild(badge(p.city.toUpperCase(), 'city'));
     badges.appendChild(badge('Day ' + p.day, 'day'));
     el.appendChild(badges);
+
+    // Riempito solo quando la posizione è nota (vedi refreshDistances).
+    const dist = document.createElement('div');
+    dist.className = 'dist';
+    dist.setAttribute('data-dist-for', p.id);
+    el.appendChild(dist);
 
     const price = document.createElement('div'); price.className = 'price';
     price.innerHTML = '<span class="yen">' + esc(fmtPrice(p)) + '</span>';
@@ -558,10 +567,13 @@
   let map = null;
   let mapRenderer = null;
   let markerLayer = null;
+  let userLayer = null; // posizione utente: separato, non viene svuotato dai filtri
   let mapFitKey = null;
   let tileLayers = [];
   let tileErrors = 0;
   let tileProvider = 0; // indice del provider in uso (sessione)
+  let watchId = null; // watchPosition attivo
+  let mapStatusTimer = null;
 
   // Provider con fallback, un solo layer per provider: meno richieste e meno
   // lavoro sul telefono rispetto a base + etichette sovrapposte.
@@ -656,6 +668,7 @@
     map = null;
     mapRenderer = null;
     markerLayer = null;
+    userLayer = null;
     mapFitKey = null;
     tileLayers = [];
     tileErrors = 0;
@@ -673,6 +686,7 @@
       + (p.optional ? ' · opzionale' : '') + '</div>'
       + (p.details ? '<div class="s">' + esc(p.details) + '</div>' : '')
       + '<div class="s price-line">' + esc(fmtPrice(p)) + '</div>'
+      + '<div class="s dist-line" data-dist-for="' + esc(p.id) + '"></div>'
       + (p.approx ? '<div class="s approx-note">Posizione approssimativa.</div>' : '')
       + '<div class="popup-actions">'
       + '<button type="button" data-act="detail">Dettagli</button>'
@@ -717,6 +731,8 @@
     map.setView([36.2, 138.0], 5);
     addTiles();
     markerLayer = L.layerGroup().addTo(map);
+    userLayer = L.layerGroup().addTo(map);
+    if (state.pos) drawUserLocation(false);
 
     // Se un ridimensionamento arriva durante il pinch, lo rimandiamo a gesto
     // finito: cambiare altezza/centro sotto le dita sembra uno sfasamento.
@@ -798,6 +814,7 @@
         const dayBtn = root.querySelector('[data-act="day"]');
         if (detailBtn) detailBtn.onclick = () => { map.closePopup(); gotoPoi(p.id); };
         if (dayBtn) dayBtn.onclick = () => { map.closePopup(); gotoDay(p.id); };
+        refreshDistances();
       });
       marker.on('popupclose', () => {
         marker.setStyle({ radius: 8, weight: 2 });
@@ -817,8 +834,138 @@
     map.fitBounds(bounds, { padding: [34, 34], maxZoom: 12 });
   }
 
+  // ---------- Posizione utente e distanze ----------
+  function fmtDist(m) {
+    if (!isFinite(m)) return '';
+    if (m < 1000) return Math.max(10, Math.round(m / 10) * 10) + ' m';
+    const km = m / 1000;
+    return (km < 10 ? km.toFixed(1) : String(Math.round(km))).replace('.', ',') + ' km';
+  }
+
+  function refreshDistances() {
+    if (!window.L) return;
+    const nodes = document.querySelectorAll('[data-dist-for]');
+    if (!nodes.length) return;
+    const here = state.pos ? L.latLng(state.pos[0], state.pos[1]) : null;
+    nodes.forEach(el => {
+      const p = poiById(el.getAttribute('data-dist-for'));
+      if (!here || !p || !p.coords) { el.textContent = ''; return; }
+      const m = here.distanceTo(L.latLng(p.coords[0], p.coords[1]));
+      el.textContent = '≈ ' + fmtDist(m) + ' da te';
+    });
+  }
+
+  function drawUserLocation(center) {
+    if (!map || !state.pos) return;
+    if (!userLayer) userLayer = L.layerGroup().addTo(map);
+    userLayer.clearLayers();
+    const here = L.latLng(state.pos[0], state.pos[1]);
+    const acc = Math.max(15, Math.round(state.posAcc || 0));
+    L.circle(here, {
+      renderer: mapRenderer,
+      radius: acc,
+      color: '#2f7cf6', weight: 1, opacity: .55,
+      fillColor: '#2f7cf6', fillOpacity: .12,
+      interactive: false
+    }).addTo(userLayer);
+    L.circleMarker(here, {
+      renderer: mapRenderer,
+      radius: 7, color: '#ffffff', weight: 3, opacity: 1,
+      fillColor: '#2f7cf6', fillOpacity: 1,
+      interactive: false
+    }).addTo(userLayer);
+    if (center) map.setView(here, Math.max(map.getZoom(), 15), { animate: true });
+  }
+
+  function updateLocatePill() {
+    const btn = document.querySelector('.map-locate');
+    if (!btn) return;
+    btn.classList.toggle('on', !!state.pos);
+    btn.textContent = state.pos ? '◎ Tu' : '◎ Posizione';
+    btn.title = state.pos
+      ? 'Centra la mappa sulla tua posizione'
+      : 'Mostra la tua posizione e le distanze dalle tappe';
+  }
+
+  function centerOnUser() {
+    if (!map || !state.pos) return;
+    map.setView(state.pos, Math.max(map.getZoom(), 15), { animate: true });
+  }
+
+  function mapStatus(msg) {
+    const ov = document.querySelector('.map-overlay');
+    if (!ov) return;
+    let el = ov.querySelector('.map-status');
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'map-pill map-status';
+      ov.appendChild(el);
+    }
+    el.textContent = msg;
+    clearTimeout(mapStatusTimer);
+    mapStatusTimer = setTimeout(() => { if (el.parentNode) el.remove(); }, 5000);
+  }
+
+  function onPosition(pos) {
+    const first = !state.pos;
+    state.pos = [pos.coords.latitude, pos.coords.longitude];
+    state.posAcc = pos.coords.accuracy || 0;
+    refreshDistances();
+    updateLocatePill();
+    if (!map) return;
+    drawUserLocation(first);
+    if (first) mapStatus('Posizione trovata · precisione ±' + Math.round(state.posAcc) + ' m');
+  }
+
+  function onPositionError(err) {
+    const code = err && err.code;
+    if (code === 1) {
+      mapStatus('Permesso posizione negato.');
+      if (watchId != null) {
+        navigator.geolocation.clearWatch(watchId);
+        watchId = null;
+      }
+    } else if (code === 3) {
+      mapStatus('GPS: tempo scaduto, riprovo…');
+    } else {
+      mapStatus('Posizione non disponibile.');
+    }
+  }
+
+  function startLocate() {
+    if (!('geolocation' in navigator)) {
+      mapStatus('Questo browser non supporta la posizione.');
+      return;
+    }
+    if (!window.isSecureContext) {
+      mapStatus('La posizione funziona solo su HTTPS (o localhost).');
+      return;
+    }
+    if (watchId != null) {
+      mapStatus('Sto cercando il segnale GPS…');
+      return;
+    }
+    mapStatus('Sto cercando la posizione…');
+    watchId = navigator.geolocation.watchPosition(onPosition, onPositionError, {
+      enableHighAccuracy: true,
+      maximumAge: 10000,
+      timeout: 20000
+    });
+  }
+
   function renderMapOverlay(ov, visible) {
     ov.innerHTML = '';
+
+    // Riga in alto: "Adatta" subito a sinistra della legenda delle città.
+    const topRow = document.createElement('div'); topRow.className = 'map-toprow';
+    const fitBtn = document.createElement('button');
+    fitBtn.type = 'button';
+    fitBtn.className = 'map-pill map-fit';
+    fitBtn.textContent = '⤢ Adatta';
+    fitBtn.title = 'Inquadra tutti gli eventi visibili';
+    fitBtn.setAttribute('aria-label', fitBtn.title);
+    fitBtn.onclick = () => fitMap(mapVisible());
+    topRow.appendChild(fitBtn);
 
     const legend = document.createElement('div'); legend.className = 'map-pill legend';
     ['kyoto', 'osaka', 'tokyo'].forEach(c => {
@@ -828,28 +975,20 @@
       item.appendChild(dot); item.appendChild(lab);
       legend.appendChild(item);
     });
-    ov.appendChild(legend);
+    topRow.appendChild(legend);
+    ov.appendChild(topRow);
 
-    const bar = document.createElement('div'); bar.className = 'map-pill';
-    const count = document.createElement('span');
-    count.style.fontWeight = '700';
-    count.textContent = visible.length + (visible.length === 1 ? ' evento' : ' eventi');
-    const missing = POIS.filter(poiMatches).length - visible.length;
-    if (missing > 0) {
-      const note = document.createElement('span');
-      note.className = 'map-note';
-      note.textContent = '+' + missing + ' senza coordinate';
-      bar.appendChild(count); bar.appendChild(note);
-    } else {
-      bar.appendChild(count);
-    }
-    const fitBtn = document.createElement('button');
-    fitBtn.type = 'button';
-    fitBtn.textContent = 'Adatta';
-    fitBtn.title = 'Inquadra tutti gli eventi visibili';
-    fitBtn.onclick = () => fitMap(mapVisible());
-    bar.appendChild(fitBtn);
-    ov.appendChild(bar);
+    // Posizione utente: parte solo su tocco, mai in automatico all'apertura.
+    const locBtn = document.createElement('button');
+    locBtn.type = 'button';
+    locBtn.className = 'map-pill map-locate' + (state.pos ? ' on' : '');
+    locBtn.textContent = state.pos ? '◎ Tu' : '◎ Posizione';
+    locBtn.title = state.pos
+      ? 'Centra la mappa sulla tua posizione'
+      : 'Mostra la tua posizione e le distanze dalle tappe';
+    locBtn.setAttribute('aria-label', locBtn.title);
+    locBtn.onclick = () => { if (state.pos) centerOnUser(); else startLocate(); };
+    ov.appendChild(locBtn);
 
     if (!visible.length) {
       const empty = document.createElement('div');
